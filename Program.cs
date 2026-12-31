@@ -160,7 +160,8 @@ static class Program
 
     private static int GetStatus(string target, bool all, bool json)
     {
-        var pids = ResolveTargets(target, all);
+        bool isPid = int.TryParse(target, out int requestedPid) && requestedPid > 0;
+        var pids = ResolveTargets(target, all || !isPid);
         if (pids.Count == 0)
             return Error($"target not found: {target}");
 
@@ -170,11 +171,13 @@ static class Program
             VolumeMixerSession? status = VolumeMixer.GetApplicationStatus(pid);
             if (status == null)
             {
-                if (!all)
+                if (!all && isPid)
                     return Error($"target has no active audio session: {pid}");
                 continue;
             }
             statuses.Add(status);
+            if (!all)
+                break;
         }
 
         if (statuses.Count == 0)
