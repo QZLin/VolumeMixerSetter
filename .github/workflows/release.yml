@@ -22,12 +22,12 @@ jobs:
           dotnet-version: 10.0.x
 
       - name: Set up MSBuild
-        uses: microsoft/setup-msbuild@v2
+        uses: microsoft/setup-msbuild@v3
         with:
           vs-version: '[17.0,18.0)'
 
       - name: Publish Windows x64 binary
-        run: msbuild VolumeMixerSetter.csproj /restore /t:Publish /p:Configuration=Release /p:RuntimeIdentifier=win-x64 /p:SelfContained=true /p:PublishDir=artifacts/publish/
+        run: msbuild VolumeMixerSetter.csproj /restore /t:Publish /p:Configuration=Release /p:RuntimeIdentifier=win-x64 /p:SelfContained=true /p:PublishDir=artifacts/publish/ /p:NoWarn=NETSDK1233
 
       - name: Package release asset
         shell: pwsh

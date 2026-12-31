@@ -82,7 +82,6 @@ namespace PIDGet
 
         public static int Get(Options o)
         {
-            string? errors;
             var matched_list = new List<int>();
             var all_process = Process.GetProcesses();
             int result = -1;
