@@ -30,8 +30,12 @@ static class Program
     [Verb("toggle-mute", HelpText = "Toggle an application's mute state.")]
     public class ToggleMuteOptions : TargetOptions { }
 
-    [Verb("get", HelpText = "Get application volume and mute status as JSON.")]
-    public class GetOptions : TargetOptions { }
+    [Verb("get", HelpText = "Get application volume and mute status.")]
+    public class GetOptions : TargetOptions
+    {
+        [Option("json", Default = false, HelpText = "Output JSON.")]
+        public bool Json { get; set; }
+    }
 
     public class TargetOptions
     {
@@ -56,18 +60,26 @@ static class Program
         public string DeviceName { get; set; } = "";
     }
 
+    [Verb("get-default", HelpText = "Get the default render audio device.")]
+    public class GetDefaultOptions
+    {
+        [Option("json", Default = false, HelpText = "Output JSON.")]
+        public bool Json { get; set; }
+    }
+
     static int Main(string[] args)
     {
         return Parser.Default
-            .ParseArguments<VolumeOptions, MuteOptions, UnmuteOptions, ToggleMuteOptions, GetOptions, ListOptions, SetDefaultOptions>(args)
+            .ParseArguments<VolumeOptions, MuteOptions, UnmuteOptions, ToggleMuteOptions, GetOptions, ListOptions, SetDefaultOptions, GetDefaultOptions>(args)
             .MapResult(
                 (VolumeOptions o) => SetVolume(o.Target, o.Value, o.All),
                 (MuteOptions o) => SetMute(o.Target, true, o.All),
                 (UnmuteOptions o) => SetMute(o.Target, false, o.All),
                 (ToggleMuteOptions o) => ToggleMute(o.Target, o.All),
-                (GetOptions o) => GetStatus(o.Target, o.All),
+                (GetOptions o) => GetStatus(o.Target, o.All, o.Json),
                 (ListOptions o) => ListSessions(o.Json),
                 (SetDefaultOptions o) => SetDefault(o.DeviceName),
+                (GetDefaultOptions o) => GetDefault(o.Json),
                 _ => 1);
     }
 
@@ -146,7 +158,7 @@ static class Program
         return 0;
     }
 
-    private static int GetStatus(string target, bool all)
+    private static int GetStatus(string target, bool all, bool json)
     {
         var pids = ResolveTargets(target, all);
         if (pids.Count == 0)
@@ -161,10 +173,18 @@ static class Program
             statuses.Add(status);
         }
 
-        Console.WriteLine(JsonSerializer.Serialize(statuses, new JsonSerializerOptions
+        if (json)
         {
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-        }));
+            Console.WriteLine(JsonSerializer.Serialize(statuses, new JsonSerializerOptions
+            {
+                PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+            }));
+        }
+        else
+        {
+            foreach (VolumeMixerSession status in statuses)
+                Console.WriteLine($"{status.Pid}\t{status.ProcessName}\t{status.Volume:F0}\t{(status.Muted ? "true" : "false")}");
+        }
         return 0;
     }
 
@@ -191,6 +211,26 @@ static class Program
         if (VolumeMixer.SetDefaultAudioDevice(deviceName))
             return 0;
         return Error($"audio device not found: {deviceName}");
+    }
+
+    private static int GetDefault(bool json)
+    {
+        AudioDeviceInfo? device = VolumeMixer.GetDefaultAudioDevice();
+        if (device == null)
+            return Error("could not get the default audio device");
+
+        if (json)
+        {
+            Console.WriteLine(JsonSerializer.Serialize(device, new JsonSerializerOptions
+            {
+                PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+            }));
+        }
+        else
+        {
+            Console.WriteLine(device.Name);
+        }
+        return 0;
     }
 
     private static int Error(string message)

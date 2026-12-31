@@ -19,9 +19,10 @@ VolumeMixerSetter.exe volume <target> <value> [--all]
 VolumeMixerSetter.exe mute <target> [--all]
 VolumeMixerSetter.exe unmute <target> [--all]
 VolumeMixerSetter.exe toggle-mute <target> [--all]
-VolumeMixerSetter.exe get <target> [--all]
+VolumeMixerSetter.exe get <target> [--all] [--json]
 VolumeMixerSetter.exe list [--json]
 VolumeMixerSetter.exe set-default <device-name>
+VolumeMixerSetter.exe get-default [--json]
 ```
 
 Examples:
@@ -35,8 +36,10 @@ Examples:
 .\VolumeMixerSetter.exe unmute 1234
 .\VolumeMixerSetter.exe toggle-mute 1234
 
-# Get volume and mute state as JSON for scripts
+# Get volume and mute state as tab-separated values
 .\VolumeMixerSetter.exe get 1234
+# Request JSON when consuming the status programmatically
+.\VolumeMixerSetter.exe get 1234 --json
 
 # Apply by process name to every matching process
 .\VolumeMixerSetter.exe volume musicplayer 50 --all
@@ -47,10 +50,15 @@ Examples:
 
 # Set the default Windows output device
 .\VolumeMixerSetter.exe set-default "Speakers"
+
+# Get the current default output device
+.\VolumeMixerSetter.exe get-default
 ```
 
-`get` outputs a JSON array containing `pid`, `processName`, `volume` (0-100),
-and `muted` (boolean) for each matching audio session.
+`get` outputs tab-separated PID, process name, volume percentage, and mute
+status by default. `--json` outputs an array with `pid`, `processName`,
+`volume`, and `muted` fields. `get-default` prints the device name by default;
+`--json` includes its name and device ID.
 
 The target process must have an active Windows audio session for its volume or
 mute state to be available.

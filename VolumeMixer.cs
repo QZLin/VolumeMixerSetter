@@ -119,6 +119,48 @@ namespace VolumeMixerSetter
             }
         }
 
+        public static AudioDeviceInfo? GetDefaultAudioDevice()
+        {
+            IMMDeviceEnumerator enumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
+            try
+            {
+                enumerator.GetDefaultAudioEndpoint(EDataFlow.eRender, ERole.eMultimedia, out IMMDevice device);
+                try
+                {
+                    device.GetId(out string id);
+                    device.OpenPropertyStore(0, out IPropertyStore store);
+                    try
+                    {
+                        var key = PKEY_Device_FriendlyName;
+                        store.GetValue(ref key, out PROPVARIANT value);
+                        try
+                        {
+                            string? name = value.vt == 31
+                                ? Marshal.PtrToStringUni(value.pwszVal)
+                                : null;
+                            return name == null ? null : new AudioDeviceInfo(name, id);
+                        }
+                        finally
+                        {
+                            PropVariantClear(ref value);
+                        }
+                    }
+                    finally
+                    {
+                        Marshal.ReleaseComObject(store);
+                    }
+                }
+                finally
+                {
+                    Marshal.ReleaseComObject(device);
+                }
+            }
+            finally
+            {
+                Marshal.ReleaseComObject(enumerator);
+            }
+        }
+
         public static VolumeMixerSession? GetApplicationStatus(int pid)
         {
             ISimpleAudioVolume? volume = GetVolumeObject(pid);
@@ -250,6 +292,18 @@ namespace VolumeMixerSetter
         public string ProcessName { get; }
         public float Volume { get; }
         public bool Muted { get; }
+    }
+
+    public sealed class AudioDeviceInfo
+    {
+        public AudioDeviceInfo(string name, string id)
+        {
+            Name = name;
+            Id = id;
+        }
+
+        public string Name { get; }
+        public string Id { get; }
     }
 
     [ComImport]
