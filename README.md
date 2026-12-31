@@ -61,7 +61,9 @@ status by default. `--json` outputs an array with `pid`, `processName`,
 `--json` includes its name and device ID.
 
 The target process must have an active Windows audio session for its volume or
-mute state to be available.
+mute state to be available. With `get --all`, processes without an active audio
+session are skipped; an error is returned if none of the matching processes has
+an active session.
 
 ## Build
 

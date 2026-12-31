@@ -169,9 +169,16 @@ static class Program
         {
             VolumeMixerSession? status = VolumeMixer.GetApplicationStatus(pid);
             if (status == null)
-                return Error($"target has no active audio session: {pid}");
+            {
+                if (!all)
+                    return Error($"target has no active audio session: {pid}");
+                continue;
+            }
             statuses.Add(status);
         }
+
+        if (statuses.Count == 0)
+            return Error($"target has no active audio session: {target}");
 
         if (json)
         {
