@@ -119,6 +119,34 @@ namespace VolumeMixerSetter
             }
         }
 
+        public static VolumeMixerSession? GetApplicationStatus(int pid)
+        {
+            ISimpleAudioVolume? volume = GetVolumeObject(pid);
+            if (volume == null)
+                return null;
+
+            try
+            {
+                volume.GetMasterVolume(out float level);
+                volume.GetMute(out bool muted);
+                string processName;
+                try
+                {
+                    processName = Process.GetProcessById(pid).ProcessName;
+                }
+                catch (ArgumentException)
+                {
+                    processName = $"PID {pid}";
+                }
+
+                return new VolumeMixerSession(pid, processName, level * 100, muted);
+            }
+            finally
+            {
+                Marshal.ReleaseComObject(volume);
+            }
+        }
+
         [DllExport]
         public static float? GetApplicationVolume(int pid)
         {
@@ -250,10 +278,10 @@ namespace VolumeMixerSetter
     internal interface IMMDeviceEnumerator
     {
         [PreserveSig]
-        int GetDefaultAudioEndpoint(EDataFlow dataFlow, ERole role, out IMMDevice ppDevice);
+        int EnumAudioEndpoints(EDataFlow dataFlow, int stateMask, out IMMDeviceCollection devices);
 
         [PreserveSig]
-        int EnumAudioEndpoints(EDataFlow dataFlow, int stateMask, out IMMDeviceCollection devices);
+        int GetDefaultAudioEndpoint(EDataFlow dataFlow, ERole role, out IMMDevice ppDevice);
 
         // the rest is not implemented
     }
@@ -339,6 +367,9 @@ namespace VolumeMixerSetter
     [Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     internal interface IAudioSessionManager2
     {
+        int NotImpl1();
+        int NotImpl2();
+
         [PreserveSig]
         int GetSessionEnumerator(out IAudioSessionEnumerator SessionEnum);
 

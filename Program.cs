@@ -30,6 +30,9 @@ static class Program
     [Verb("toggle-mute", HelpText = "Toggle an application's mute state.")]
     public class ToggleMuteOptions : TargetOptions { }
 
+    [Verb("get", HelpText = "Get application volume and mute status as JSON.")]
+    public class GetOptions : TargetOptions { }
+
     public class TargetOptions
     {
         [Value(0, MetaName = "target", Required = true, HelpText = "Process ID or process name.")]
@@ -56,12 +59,13 @@ static class Program
     static int Main(string[] args)
     {
         return Parser.Default
-            .ParseArguments<VolumeOptions, MuteOptions, UnmuteOptions, ToggleMuteOptions, ListOptions, SetDefaultOptions>(args)
+            .ParseArguments<VolumeOptions, MuteOptions, UnmuteOptions, ToggleMuteOptions, GetOptions, ListOptions, SetDefaultOptions>(args)
             .MapResult(
                 (VolumeOptions o) => SetVolume(o.Target, o.Value, o.All),
                 (MuteOptions o) => SetMute(o.Target, true, o.All),
                 (UnmuteOptions o) => SetMute(o.Target, false, o.All),
                 (ToggleMuteOptions o) => ToggleMute(o.Target, o.All),
+                (GetOptions o) => GetStatus(o.Target, o.All),
                 (ListOptions o) => ListSessions(o.Json),
                 (SetDefaultOptions o) => SetDefault(o.DeviceName),
                 _ => 1);
@@ -70,24 +74,35 @@ static class Program
     private static IReadOnlyList<int> ResolveTargets(string target, bool all)
     {
         if (int.TryParse(target, out int pid) && pid > 0)
-            return new[] { pid };
+        {
+            try
+            {
+                using Process process = Process.GetProcessById(pid);
+                return new[] { process.Id };
+            }
+            catch (ArgumentException)
+            {
+                return Array.Empty<int>();
+            }
+        }
 
         string name = target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
             ? target[..^4]
             : target;
 
+        Process[] processes = Process.GetProcessesByName(name);
         try
         {
-            Process[] processes = Process.GetProcessesByName(name);
             if (processes.Length == 0)
                 return Array.Empty<int>();
             if (all)
                 return processes.Select(p => p.Id).Distinct().ToArray();
             return new[] { processes[0].Id };
         }
-        catch
+        finally
         {
-            return Array.Empty<int>();
+            foreach (Process process in processes)
+                process.Dispose();
         }
     }
 
@@ -128,6 +143,28 @@ static class Program
             if (mute.HasValue)
                 VolumeMixer.SetApplicationMute(pid, !mute.Value);
         }
+        return 0;
+    }
+
+    private static int GetStatus(string target, bool all)
+    {
+        var pids = ResolveTargets(target, all);
+        if (pids.Count == 0)
+            return Error($"target not found: {target}");
+
+        var statuses = new List<VolumeMixerSession>();
+        foreach (int pid in pids)
+        {
+            VolumeMixerSession? status = VolumeMixer.GetApplicationStatus(pid);
+            if (status == null)
+                return Error($"target has no active audio session: {pid}");
+            statuses.Add(status);
+        }
+
+        Console.WriteLine(JsonSerializer.Serialize(statuses, new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+        }));
         return 0;
     }
 
