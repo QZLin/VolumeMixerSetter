@@ -55,6 +55,32 @@
   <ImportGroup Label=".NET DllExport">
     <Import Project="$(DllExportDir)packages\DllExport.1.8.1\tools\net.r_eg.DllExport.targets" Condition="Exists($([MSBuild]::Escape('$(DllExportDir)packages\DllExport.1.8.1\tools\net.r_eg.DllExport.targets')))" Label="8337224c9ad9e356" />
   </ImportGroup>
+  <!--
+    DllExport 1.8.1 的 DllExportComputeResolvedFilesToPublishList 目标在向
+    ResolvedFileToPublish 追加项时使用了未限定的 %(PlatformDir) 元数据。
+    当项目引用也会向 ResolvedFileToPublish 贡献项（例如 PIDGet 的 apphost.exe）时，
+    MSBuild 会要求列表中的所有项都定义 PlatformDir，从而报 MSB4096。
+    这里在导入后覆盖同名目标，显式限定元数据来源。
+  -->
+  <Target Condition="'$(DllExportResolvePublish)'!='false' and '$(DllExportDefPlatform)'=='anycpu'"
+          Name="DllExportComputeResolvedFilesToPublishList"
+          BeforeTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <DllExportFilesToPublish Include="$(TargetDir)x86\*" PlatformDir="x86\" />
+      <DllExportFilesToPublish Include="$(TargetDir)x64\*" PlatformDir="x64\" />
+      <ResolvedFileToPublish Include="@(DllExportFilesToPublish)"
+                             RelativePath="%(DllExportFilesToPublish.PlatformDir)%(DllExportFilesToPublish.Filename)%(DllExportFilesToPublish.Extension)"
+                             CopyToPublishDirectory="$(DllExportCopyToPublishDirectoryType)" />
+      <!-- DllExport 的 fallback 会关闭默认发布输出；这里补回根目录主程序集，供 apphost 加载。 -->
+      <ResolvedFileToPublish Include="$(TargetPath)"
+                             RelativePath="$(TargetFileName)"
+                             CopyToPublishDirectory="$(DllExportCopyToPublishDirectoryType)" />
+      <ResolvedFileToPublish Include="$(TargetDir)$(TargetName).pdb"
+                             Condition="Exists('$(TargetDir)$(TargetName).pdb')"
+                             RelativePath="$(TargetName).pdb"
+                             CopyToPublishDirectory="$(DllExportCopyToPublishDirectoryType)" />
+    </ItemGroup>
+  </Target>
   <Target Name="DllExportRestorePkg" BeforeTargets="PrepareForBuild">
     <Error Condition="'$(DllExportNoRestore)'!='true' And !Exists('$(DllExportDir)DllExport.bat')" Text="DllExport.bat was not found in $(DllExportDir); https://github.com/3F/DllExport" />
     <Exec Condition="'$(DllExportNoRestore)'!='true' And ('$(DllExportModImported)'!='true' Or !Exists('$(DllExportDir)packages\DllExport.1.8.1\tools\net.r_eg.DllExport.targets') Or !Exists('$(DllExportDir)packages\DllExport.1.8.1\gcache')) And Exists('$(DllExportDir)DllExport.bat')" Command=".\DllExport.bat  -action Restore" WorkingDirectory="$(DllExportDir)" />
