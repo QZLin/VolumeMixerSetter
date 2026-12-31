@@ -1,0 +1,36 @@
+name: Build and publish release
+
+on:
+  push:
+    tags:
+      - '**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Publish Windows x64 binary
+        run: dotnet publish VolumeMixerSetter.csproj --configuration Release --runtime win-x64 --self-contained true --output artifacts/publish
+
+      - name: Package release asset
+        shell: pwsh
+        run: Compress-Archive -Path artifacts/publish/* -DestinationPath "artifacts/VolumeMixerSetter-${env:GITHUB_REF_NAME}-win-x64.zip"
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          generate_release_notes: true
+          files: artifacts/VolumeMixerSetter-*-win-x64.zip
