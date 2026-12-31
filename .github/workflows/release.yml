@@ -2,6 +2,8 @@ name: Build and publish release
 
 on:
   push:
+    branches:
+      - '**'
     tags:
       - '**'
   workflow_dispatch:
@@ -31,7 +33,16 @@ jobs:
 
       - name: Package release asset
         shell: pwsh
-        run: Compress-Archive -Path artifacts/publish/* -DestinationPath "artifacts/VolumeMixerSetter-${env:GITHUB_REF_NAME}-win-x64.zip"
+        run: |
+          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { $env:GITHUB_SHA }
+          Compress-Archive -Path artifacts/publish/* -DestinationPath "artifacts/VolumeMixerSetter-$version-win-x64.zip"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VolumeMixerSetter-${{ github.sha }}-win-x64
+          path: artifacts/VolumeMixerSetter-*-win-x64.zip
+          if-no-files-found: error
 
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
