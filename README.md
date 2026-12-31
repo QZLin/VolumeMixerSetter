@@ -15,30 +15,35 @@ not require a separate .NET runtime installation.
 ## Usage
 
 ```text
-VolumeMixerSetter get <PID> (--mute | --volume)
-VolumeMixerSetter set <PID> <value> (--mute | --volume)
+VolumeMixerSetter.exe volume <target> <value> [--all]
+VolumeMixerSetter.exe mute <target> [--all]
+VolumeMixerSetter.exe unmute <target> [--all]
+VolumeMixerSetter.exe toggle-mute <target> [--all]
+VolumeMixerSetter.exe list [--json]
+VolumeMixerSetter.exe set-default <device-name>
 ```
 
 Examples:
 
 ```powershell
-# Read volume (reported as a percentage) for process ID 1234
-.\VolumeMixerSetter.exe get 1234 --volume
-
 # Set process 1234 volume to 50 percent
-.\VolumeMixerSetter.exe set 1234 50 --volume
+.\VolumeMixerSetter.exe volume 1234 50
 
-# Read mute state or mute process 1234 (1 = muted, 0 = unmuted)
-.\VolumeMixerSetter.exe get 1234 --mute
-.\VolumeMixerSetter.exe set 1234 1 --mute
+# Mute, unmute, or toggle process 1234
+.\VolumeMixerSetter.exe mute 1234
+.\VolumeMixerSetter.exe unmute 1234
+.\VolumeMixerSetter.exe toggle-mute 1234
 
-# Use a process name instead of a PID
-.\VolumeMixerSetter.exe get --process_name musicplayer --volume
+# Apply by process name to every matching process
+.\VolumeMixerSetter.exe volume musicplayer 50 --all
+
+# List active mixer sessions as text or JSON
+.\VolumeMixerSetter.exe list
+.\VolumeMixerSetter.exe list --json
+
+# Set the default Windows output device
+.\VolumeMixerSetter.exe set-default "Speakers"
 ```
-
-Use `--help` for command-line help. For process-name lookups with multiple
-matching processes, `-z` selects the duplicate-handling action:
-`SELECT_FIRST`, `SELECT_LAST`, `SELECT_ALL`, or `SELECT_NONE`.
 
 The target process must have an active Windows audio session for its volume or
 mute state to be available.

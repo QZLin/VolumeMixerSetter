@@ -1,10 +1,124 @@
-﻿using System;
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace VolumeMixerSetter
 {
+    [AttributeUsage(AttributeTargets.Method)]
+    internal sealed class DllExportAttribute : Attribute
+    {
+    }
+
     public class VolumeMixer
     {
+        private static readonly PROPERTYKEY PKEY_Device_FriendlyName = new()
+        {
+            fmtid = new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"),
+            pid = 14
+        };
+
+        [DllImport("oleaut32.dll")]
+        private static extern int PropVariantClear(ref PROPVARIANT pvar);
+
+        public static IReadOnlyList<VolumeMixerSession> ListSessions()
+        {
+            var sessions = new List<VolumeMixerSession>();
+            IMMDeviceEnumerator deviceEnumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
+            IMMDevice speakers;
+            deviceEnumerator.GetDefaultAudioEndpoint(EDataFlow.eRender, ERole.eMultimedia, out speakers);
+
+            Guid iid = typeof(IAudioSessionManager2).GUID;
+            speakers.Activate(ref iid, 0, IntPtr.Zero, out object o);
+            IAudioSessionManager2 mgr = (IAudioSessionManager2)o;
+            mgr.GetSessionEnumerator(out IAudioSessionEnumerator sessionEnumerator);
+            sessionEnumerator.GetCount(out int count);
+
+            for (int i = 0; i < count; i++)
+            {
+                sessionEnumerator.GetSession(i, out IAudioSessionControl2 ctl);
+                ctl.GetProcessId(out int pid);
+                ISimpleAudioVolume? volume = ctl as ISimpleAudioVolume;
+                if (volume != null)
+                {
+                    volume.GetMasterVolume(out float level);
+                    volume.GetMute(out bool muted);
+                    string processName = "";
+                    try
+                    {
+                        processName = Process.GetProcessById(pid).ProcessName;
+                    }
+                    catch
+                    {
+                        processName = $"PID {pid}";
+                    }
+                    sessions.Add(new VolumeMixerSession(pid, processName, level * 100, muted));
+                    Marshal.ReleaseComObject(volume);
+                }
+                Marshal.ReleaseComObject(ctl);
+            }
+
+            Marshal.ReleaseComObject(sessionEnumerator);
+            Marshal.ReleaseComObject(mgr);
+            Marshal.ReleaseComObject(speakers);
+            Marshal.ReleaseComObject(deviceEnumerator);
+            return sessions;
+        }
+
+        public static bool SetDefaultAudioDevice(string deviceName)
+        {
+            IMMDeviceEnumerator enumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
+            enumerator.EnumAudioEndpoints(EDataFlow.eRender, 1, out IMMDeviceCollection collection);
+            collection.GetCount(out int count);
+
+            string needle = deviceName.Trim();
+            string? deviceId = null;
+            for (int i = 0; i < count; i++)
+            {
+                collection.Item(i, out IMMDevice device);
+                device.GetId(out string id);
+                device.OpenPropertyStore(0, out IPropertyStore store);
+                var key = PKEY_Device_FriendlyName;
+                store.GetValue(ref key, out PROPVARIANT value);
+                string? friendlyName = value.vt == 31
+                    ? Marshal.PtrToStringUni(value.pwszVal)
+                    : null;
+                PropVariantClear(ref value);
+
+                if (friendlyName != null &&
+                    (friendlyName.Equals(needle, StringComparison.OrdinalIgnoreCase) ||
+                     friendlyName.Contains(needle, StringComparison.OrdinalIgnoreCase)))
+                {
+                    deviceId = id;
+                    Marshal.ReleaseComObject(store);
+                    Marshal.ReleaseComObject(device);
+                    break;
+                }
+
+                Marshal.ReleaseComObject(store);
+                Marshal.ReleaseComObject(device);
+            }
+            Marshal.ReleaseComObject(collection);
+            Marshal.ReleaseComObject(enumerator);
+
+            if (deviceId == null)
+                return false;
+
+            try
+            {
+                IPolicyConfig policy = (IPolicyConfig)new PolicyConfigClient();
+                int hrConsole = policy.SetDefaultEndpoint(deviceId, ERole.eConsole);
+                int hrMultimedia = policy.SetDefaultEndpoint(deviceId, ERole.eMultimedia);
+                int hrCommunications = policy.SetDefaultEndpoint(deviceId, ERole.eCommunications);
+                Marshal.ReleaseComObject(policy);
+                return hrConsole >= 0 && hrMultimedia >= 0 && hrCommunications >= 0;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
         [DllExport]
         public static float? GetApplicationVolume(int pid)
         {
@@ -94,6 +208,22 @@ namespace VolumeMixerSetter
         }
     }
 
+    public sealed class VolumeMixerSession
+    {
+        public VolumeMixerSession(int pid, string processName, float volume, bool muted)
+        {
+            Pid = pid;
+            ProcessName = processName;
+            Volume = volume;
+            Muted = muted;
+        }
+
+        public int Pid { get; }
+        public string ProcessName { get; }
+        public float Volume { get; }
+        public bool Muted { get; }
+    }
+
     [ComImport]
     [Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
     internal class MMDeviceEnumerator
@@ -119,10 +249,11 @@ namespace VolumeMixerSetter
     [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     internal interface IMMDeviceEnumerator
     {
-        int NotImpl1();
-
         [PreserveSig]
         int GetDefaultAudioEndpoint(EDataFlow dataFlow, ERole role, out IMMDevice ppDevice);
+
+        [PreserveSig]
+        int EnumAudioEndpoints(EDataFlow dataFlow, int stateMask, out IMMDeviceCollection devices);
 
         // the rest is not implemented
     }
@@ -133,15 +264,81 @@ namespace VolumeMixerSetter
         [PreserveSig]
         int Activate(ref Guid iid, int dwClsCtx, IntPtr pActivationParams, [MarshalAs(UnmanagedType.IUnknown)] out object ppInterface);
 
+        [PreserveSig]
+        int OpenPropertyStore(int stgmAccess, out IPropertyStore properties);
+
+        [PreserveSig]
+        int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
+
         // the rest is not implemented
+    }
+
+    [Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IMMDeviceCollection
+    {
+        [PreserveSig]
+        int GetCount(out int count);
+
+        [PreserveSig]
+        int Item(int index, out IMMDevice device);
+    }
+
+    [Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IPropertyStore
+    {
+        [PreserveSig]
+        int GetCount(out int count);
+
+        [PreserveSig]
+        int GetAt(int index, out PROPERTYKEY key);
+
+        [PreserveSig]
+        int GetValue(ref PROPERTYKEY key, out PROPVARIANT value);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct PROPERTYKEY
+    {
+        public Guid fmtid;
+        public uint pid;
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    internal struct PROPVARIANT
+    {
+        [FieldOffset(0)]
+        public ushort vt;
+        [FieldOffset(8)]
+        public IntPtr pwszVal;
+    }
+
+    [ComImport]
+    [Guid("870AF99C-171D-4F9E-AF0D-E63DF40C2BC9")]
+    internal class PolicyConfigClient
+    {
+    }
+
+    [Guid("F8679F50-850A-41CF-9C72-430F290290C8")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IPolicyConfig
+    {
+        int NotImpl1();
+        int NotImpl2();
+        int NotImpl3();
+        int NotImpl4();
+        int NotImpl5();
+        int NotImpl6();
+        int NotImpl7();
+        int NotImpl8();
+        int GetPropertyValue([MarshalAs(UnmanagedType.LPWStr)] string deviceId, ref PROPERTYKEY key, ref PROPVARIANT value);
+        int SetPropertyValue([MarshalAs(UnmanagedType.LPWStr)] string deviceId, ref PROPERTYKEY key, ref PROPVARIANT value);
+        [PreserveSig]
+        int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string deviceId, ERole role);
     }
 
     [Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     internal interface IAudioSessionManager2
     {
-        int NotImpl1();
-        int NotImpl2();
-
         [PreserveSig]
         int GetSessionEnumerator(out IAudioSessionEnumerator SessionEnum);
 
